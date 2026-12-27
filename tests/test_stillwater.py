@@ -110,8 +110,11 @@ class FundingTests(unittest.TestCase):
 
 class QtyTests(unittest.TestCase):
     def test_qty_decimals_per_coin(self):
-        self.assertEqual(bot.format_qty("BTC", 0.01234567), "0.012346")
-        self.assertEqual(bot.format_qty("SOL", -12.3456), "12.346")
+        # Venue steps: BTC 1e-5, ETH 1e-4, SOL 0.01; always floored.
+        self.assertEqual(bot.format_qty("BTC", 0.01234567), "0.01234")
+        self.assertEqual(bot.format_qty("ETH", 1.23456), "1.2345")
+        self.assertEqual(bot.format_qty("SOL", -12.509), "12.50")
+        self.assertEqual(bot.format_qty("SOL", 12.51), "12.51")
 
 
 class BindTests(unittest.TestCase):

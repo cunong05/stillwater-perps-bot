@@ -74,7 +74,9 @@ FLATTEN_LEAD_SEC = 75 * 60
 
 COINS = ("BTC", "ETH", "SOL")
 SYMBOL = {coin: f"{coin}-PERP.HYPERLIQUID" for coin in COINS}
-QTY_DECIMALS = {"BTC": 6, "ETH": 5, "SOL": 3}
+# Venue quantity steps mirror Hyperliquid szDecimals: SOL trades in
+# steps of 0.01, and a finer quantity is refused outright.
+QTY_DECIMALS = {"BTC": 5, "ETH": 4, "SOL": 2}
 
 START_EQUITY = 100000.0
 GROSS_CAP = 0.08          # max gross exposure, fraction of equity
@@ -216,8 +218,16 @@ def funding_blocks(side: int, funding: float) -> bool:
 
 
 def format_qty(coin: str, qty: float) -> str:
+    """Quantity floored to the venue step, as a decimal string.
+
+    Flooring (never rounding up) keeps a closing order from asking
+    for more than the position holds and an opening tranche from
+    exceeding its USD budget.
+    """
     decimals = QTY_DECIMALS[coin]
-    return f"{abs(qty):.{decimals}f}"
+    scale = 10 ** decimals
+    floored = int(abs(qty) * scale + 1e-6) / scale
+    return f"{floored:.{decimals}f}"
 
 
 class Http:
@@ -371,7 +381,21 @@ class Stillwater:
         """Send one tagged order; the pending body makes retries idempotent."""
         state["pending_order"] = order
         self.save_state(state)
-        accepted = self.http.request("POST", f"{API_BASE}/v1/orders", order)
+        try:
+            accepted = self.http.request("POST", f"{API_BASE}/v1/orders",
+                                         order)
+        except RuntimeError as exc:
+            if "order_refused" not in str(exc):
+                raise
+            # A refused order is not a fill and must not be resent
+            # forever: burn the tag, clear the pending body, and let
+            # the next cycle re-decide after a short pause.
+            state["counter"] = int(state.get("counter", 0)) + 1
+            state["last_order_at"] = time.time() - ORDER_GAP_SEC + 300
+            state.pop("pending_order", None)
+            self.save_state(state)
+            self.log(f"order refused tag={order['client_order_id']}: {exc}")
+            return True
         receipt = accepted.get("receipt") or {}
         placed = accepted.get("order") or {}
         state["counter"] = int(state.get("counter", 0)) + 1
