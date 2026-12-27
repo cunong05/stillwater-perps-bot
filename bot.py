@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -222,8 +223,14 @@ def format_qty(coin: str, qty: float) -> str:
 
     Flooring (never rounding up) keeps a closing order from asking
     for more than the position holds and an opening tranche from
-    exceeding its USD budget.
+    exceeding its USD budget. Unknown coins and non-finite
+    quantities raise ValueError instead of producing a malformed
+    order the venue would refuse (burning a tag in the process).
     """
+    if coin not in QTY_DECIMALS:
+        raise ValueError(f"unknown coin for quantity step: {coin!r}")
+    if not math.isfinite(qty):
+        raise ValueError(f"quantity must be finite, got {qty!r}")
     decimals = QTY_DECIMALS[coin]
     scale = 10 ** decimals
     floored = int(abs(qty) * scale + 1e-6) / scale

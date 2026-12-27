@@ -116,6 +116,21 @@ class QtyTests(unittest.TestCase):
         self.assertEqual(bot.format_qty("SOL", -12.509), "12.50")
         self.assertEqual(bot.format_qty("SOL", 12.51), "12.51")
 
+    def test_qty_below_venue_step_floors_to_zero(self):
+        # A sub-step quantity must floor to an explicit zero string
+        # (which the cycle treats as "do not order"), never round up
+        # to one step the budget or position cannot cover.
+        self.assertEqual(bot.format_qty("SOL", 0.009), "0.00")
+        self.assertEqual(bot.format_qty("BTC", 0.000001), "0.00000")
+        self.assertEqual(bot.format_qty("ETH", -0.00009), "0.0000")
+
+    def test_qty_rejects_non_finite_and_unknown_coin(self):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                bot.format_qty("BTC", bad)
+        with self.assertRaises(ValueError):
+            bot.format_qty("DOGE", 1.0)
+
 
 class BindTests(unittest.TestCase):
     def test_nonce_shape_and_determinism(self):
